@@ -38,7 +38,8 @@
       <ManagedDependencyFiles Include="$(OutputPath)System.Numerics.Vectors.dll" Condition="Exists('$(OutputPath)System.Numerics.Vectors.dll')" />
       <SevenZipNativeFile Include="$(OutputPath)x64\7z.dll" />
       <SharpSevenZipLicenseFile Include="$(NuGetPackageRoot)\sharpsevenzip\2.0.109\LICENSE" />
-      <ThirdPartyFiles Include="$(ProjectDir)ThirdParty\License*;$(ProjectDir)ThirdParty\README*;$(ProjectDir)ThirdParty\SharpSevenZip\**\*;$(ProjectDir)ThirdParty\7-Zip\**\*" />
+      <!-- Keep RecursiveDir relative to ThirdParty so nested README files keep their paths. -->
+      <ThirdPartyFiles Include="$(ProjectDir)ThirdParty\**\*.md;$(ProjectDir)ThirdParty\**\*.txt" />
     </ItemGroup>
     <Copy SourceFiles="@(ModFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(ManagedDependencyFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />

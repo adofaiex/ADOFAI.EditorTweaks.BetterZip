@@ -65,6 +65,8 @@
 
 ## 开发与致谢
 
-原作者 **memsyslizi**。BetterZip 使用 SharpSevenZip 和 7-Zip，相关许可随安装包放在 `ThirdParty` 目录中。游戏已有的导出功能仍生成标准 ZIP。
+原作者 **memsyslizi**。游戏已有的导出功能仍生成标准 ZIP。
+
+BetterZip 通过 [SharpSevenZip 2.0.109](ThirdParty/SharpSevenZip/README.md)（GNU LGPL 3.0 或更高版本）调用 [7-Zip](https://www.7-zip.org/) 的 `7z.dll`。该组件来自 [7-Zip 26.02](https://github.com/ip7z/7zip/releases/tag/26.02)，主要采用 GNU LGPL 2.1 或更高版本，部分代码另有 BSD 条款或 unRAR 限制。详见[第三方组件说明](ThirdParty/README.md)。
 
 [第三方 Mod 接入示例](Doc/ThirdParty.md) · [构建与测试](Doc/BuildAndRelease.md) · [更多文档](Doc/README.md)
