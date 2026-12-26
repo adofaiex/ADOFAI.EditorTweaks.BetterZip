@@ -78,8 +78,34 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             }
         }
 
+        internal static string[] GetSupportedFormats()
+        {
+            return new[] { "zip", "adozip" }.Concat(AdditionalArchiveExtensions).ToArray();
+        }
+
+        internal static string DetectEncoding(string archivePath)
+        {
+            EnsureInitialized();
+            if (!SharpSevenZipArchiveFormat.TryCheckFormat(archivePath, out ArchiveFormatInfo format)
+                || format.Format != InArchiveFormat.Zip)
+                throw new InvalidDataException("Expected a ZIP or ADOZIP archive.");
+            using var extractor = new SharpSevenZipExtractor(archivePath, format);
+            ValidateArchiveLimits(extractor.ArchiveFileData, (long)MaximumUncompressedBytes);
+            return ZipEntryNameResolver.ResolveZip(archivePath, extractor, LegacyZipEncodingMode.Auto).EncodingName;
+        }
+
         public static void Extract(string sourceArchive, string destinationDirectory)
         {
+            Extract(sourceArchive, destinationDirectory,
+                new ExtractionProgress(LegacyZipEncodingModes.Parse(Main.Settings.LegacyZipEncoding)));
+        }
+
+        internal static void Extract(string sourceArchive, string destinationDirectory,
+            ExtractionProgress progress)
+        {
+            progress.CheckCancellation();
+            progress.Stage = ExtractionStage.Inspect;
+            long start = progress.Clock.ElapsedMilliseconds;
             EnsureInitialized();
             if (string.IsNullOrWhiteSpace(sourceArchive)
                 || !File.Exists(sourceArchive))
@@ -109,18 +135,23 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                         "The file is not a supported archive format.");
                 }
 
+                if (progress.ZipOnly && formatInfo.Format != InArchiveFormat.Zip)
+                    throw new InvalidDataException("Expected a ZIP or ADOZIP archive.");
+
                 using SharpSevenZipExtractor extractor =
                     new SharpSevenZipExtractor(sourceArchive, formatInfo);
-                ValidateArchiveLimits(extractor.ArchiveFileData);
+                long limit = Math.Min((long)MaximumUncompressedBytes, progress.MaximumBytes);
+                ValidateArchiveLimits(extractor.ArchiveFileData, limit);
+                long decodeStart = progress.Clock.ElapsedMilliseconds;
                 ZipNameResolution resolution;
                 if (formatInfo.Format == InArchiveFormat.Zip)
                 {
-                    LegacyZipEncodingMode encodingMode = LegacyZipEncodingModes.Parse(
-                        Main.Settings.LegacyZipEncoding);
+                    progress.Stage = ExtractionStage.DecodeNames;
                     resolution = ZipEntryNameResolver.ResolveZip(
                         sourceArchive,
                         extractor,
-                        encodingMode);
+                        progress.Mode,
+                        progress.Token);
                 }
                 else
                 {
@@ -130,31 +161,27 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                         formatInfo.Format.ToString());
                 }
 
-                if (resolution.Entries.Count > MaximumEntryCount)
-                {
-                    throw new IOException(
-                        $"Archive extraction aborted: too many entries ({resolution.Entries.Count} > {MaximumEntryCount}).");
-                }
-
-                ulong declaredTotal = 0;
-                foreach (ResolvedZipEntry entry in resolution.Entries)
-                {
-                    declaredTotal = checked(declaredTotal + entry.Size);
-                    if (declaredTotal > MaximumUncompressedBytes)
-                    {
-                        throw new IOException(
-                            "Archive extraction aborted: uncompressed size exceeds 2000 MB.");
-                    }
-                }
-
-                List<ExtractionTarget> targets = resolution.Entries
+                long decodeMs = progress.Clock.ElapsedMilliseconds - decodeStart;
+                progress.CheckCancellation();
+                var entries = progress.MapEntries == null ? resolution.Entries
+                    : ZipEntryNameResolver.MapEntries(resolution.Entries, progress.MapEntries);
+                long declaredTotal = entries.Sum(entry => (long)entry.Size);
+                List<ExtractionTarget> targets = entries
                     .Select(entry => ResolveExtractionTarget(destinationRoot, entry))
                     .ToList();
-                PreflightTargets(targets);
+                PreflightTargets(targets, progress.FreshStaging && !progress.InnerTar);
 
-                ulong actualTotal = 0;
+                long actualTotal = 0;
+                long writeStart = progress.Clock.ElapsedMilliseconds;
+                // A compressed TAR's outer payload is temporary. Do not signal
+                // completion to a caller until the inner files are available.
+                bool mayContainTar = formatInfo.Format == InArchiveFormat.GZip
+                    || formatInfo.Format == InArchiveFormat.BZip2
+                    || formatInfo.Format == InArchiveFormat.XZ;
+                progress.BeginFiles(mayContainTar ? 0 : declaredTotal);
                 foreach (ExtractionTarget target in targets)
                 {
+                    progress.CheckCancellation();
                     if (target.Entry.IsDirectory)
                     {
                         CreateDirectoryTracked(
@@ -173,70 +200,48 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                             createdDirectories);
                     }
 
-                    try
-                    {
-                        using FileStream output = new FileStream(
-                            target.FullPath,
-                            FileMode.CreateNew,
-                            FileAccess.Write,
-                            FileShare.None);
-                        createdFiles.Add(target.FullPath);
-                        extractor.ExtractFile(target.Entry.Index, output);
-                        actualTotal = checked(actualTotal + (ulong)output.Length);
-                        if (actualTotal > MaximumUncompressedBytes)
-                        {
-                            throw new IOException(
-                                "Archive extraction aborted: actual uncompressed size exceeds 2000 MB.");
-                        }
-                    }
-                    catch
-                    {
-                        TryDeleteFile(target.FullPath);
-                        createdFiles.Remove(target.FullPath);
-                        throw;
-                    }
+                    using ExtractionStream output = new ExtractionStream(
+                        target.FullPath, actualTotal, limit, progress);
+                    // Only roll back paths we successfully opened with CreateNew.
+                    createdFiles.Add(target.FullPath);
+                    extractor.ExtractFile(target.Entry.Index, output);
+                    actualTotal = checked(actualTotal + output.Length);
+                    progress.CheckCancellation();
+                    if (actualTotal > limit)
+                        throw new IOException("Archive exceeds the extraction size limit.");
+                    progress.Report(actualTotal);
                 }
 
-                TryExtractNestedTar(
-                    formatInfo.Format,
-                    targets,
-                    destinationRoot,
-                    createdFiles);
+                long writeMs = progress.Clock.ElapsedMilliseconds - writeStart;
+                progress.CheckCancellation();
+                if (!mayContainTar || !TryExtractNestedTar(targets, destinationRoot, createdFiles, progress))
+                    progress.EndFiles();
 
-                Main.Log(
-                    $"[ArchiveIo] Extracted {resolution.Entries.Count} entries from "
-                    + formatInfo.Format
-                    + " with filename handling "
-                    + resolution.EncodingName
-                    + ".");
+                Main.Log($"[ArchiveIo] {formatInfo.Format} | {resolution.EncodingName} | "
+                    + $"{entries.Count} entries, {actualTotal} bytes | "
+                    + $"names {decodeMs} ms, write {writeMs} ms, total {progress.Clock.ElapsedMilliseconds - start} ms");
             }
             catch
             {
                 RollBackExtraction(createdFiles, createdDirectories);
+                progress.CheckCancellation();
                 throw;
             }
         }
 
-        private static void TryExtractNestedTar(
-            InArchiveFormat outerFormat,
+        private static bool TryExtractNestedTar(
             IReadOnlyList<ExtractionTarget> targets,
             string destinationRoot,
-            ICollection<string> createdFiles)
+            ICollection<string> createdFiles,
+            ExtractionProgress progress)
         {
-            if (outerFormat != InArchiveFormat.GZip
-                && outerFormat != InArchiveFormat.BZip2
-                && outerFormat != InArchiveFormat.XZ)
-            {
-                return;
-            }
-
             List<ExtractionTarget> payloads = targets
                 .Where(target => !target.Entry.IsDirectory)
                 .Take(2)
                 .ToList();
             if (payloads.Count != 1)
             {
-                return;
+                return false;
             }
 
             ExtractionTarget payload = payloads[0];
@@ -245,15 +250,17 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                     out ArchiveFormatInfo nestedFormat)
                 || nestedFormat.Format != InArchiveFormat.Tar)
             {
-                return;
+                return false;
             }
 
-            Extract(payload.FullPath, destinationRoot);
+            progress.InnerTar = true;
+            Extract(payload.FullPath, destinationRoot, progress);
             TryDeleteFile(payload.FullPath);
             if (!File.Exists(payload.FullPath))
             {
                 createdFiles.Remove(payload.FullPath);
             }
+            return true;
         }
 
         public static void CreateZip(string outputArchive, IReadOnlyList<string> files)
@@ -475,7 +482,7 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
         }
 
         private static void ValidateArchiveLimits(
-            IReadOnlyList<ArchiveFileInfo> entries)
+            IReadOnlyList<ArchiveFileInfo> entries, long maximumBytes)
         {
             if (entries.Count > MaximumEntryCount)
             {
@@ -487,10 +494,10 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             foreach (ArchiveFileInfo entry in entries)
             {
                 declaredTotal = checked(declaredTotal + entry.Size);
-                if (declaredTotal > MaximumUncompressedBytes)
+                if (declaredTotal > (ulong)maximumBytes)
                 {
                     throw new IOException(
-                        "Archive extraction aborted: uncompressed size exceeds 2000 MB.");
+                        $"Archive extraction aborted: uncompressed size exceeds {maximumBytes / 1048576} MiB.");
                 }
             }
         }
@@ -517,10 +524,24 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             return new ExtractionTarget(entry, fullPath);
         }
 
-        private static void PreflightTargets(IEnumerable<ExtractionTarget> targets)
+        private static void PreflightTargets(IEnumerable<ExtractionTarget> targets, bool freshStaging)
         {
+            HashSet<string> files = new HashSet<string>(
+                targets.Where(t => !t.Entry.IsDirectory).Select(t => t.Entry.RelativePath),
+                StringComparer.OrdinalIgnoreCase);
             foreach (ExtractionTarget target in targets)
             {
+                string relative = target.Entry.RelativePath;
+                for (int i = relative.IndexOf('/'); i >= 0; i = relative.IndexOf('/', i + 1))
+                {
+                    if (files.Contains(relative.Substring(0, i)))
+                        throw new IOException("File used as a directory: " + relative);
+                }
+
+                // A private directory starts empty. FileMode.CreateNew remains mandatory.
+                // Reused destinations, including the inner TAR pass, need the full check.
+                if (freshStaging) continue;
+
                 if (target.Entry.IsDirectory)
                 {
                     if (File.Exists(target.FullPath))
@@ -545,6 +566,10 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             string destinationRoot,
             ISet<string> createdDirectories)
         {
+            if (createdDirectories.Contains(directory)
+                || string.Equals(directory, destinationRoot, StringComparison.OrdinalIgnoreCase))
+                return;
+
             Stack<string> missing = new Stack<string>();
             string? current = directory;
             while (!string.IsNullOrEmpty(current)

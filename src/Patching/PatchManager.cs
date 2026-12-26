@@ -37,9 +37,28 @@ namespace ADOFAI.EditorTweaks.BetterZip.Patching
                 foreach (Type patchType in patchTypes.OrderBy(type => type.FullName, StringComparer.Ordinal))
                     harmony.CreateClassProcessor(patchType).Patch();
                 ArchiveService.EnableAdditionalArchiveExtensions();
+                // Optional integration must not disable normal extraction on different game builds.
+                foreach (Type type in new[] { typeof(EditorOpenPatch), typeof(ProtectLocalArchivePatch),
+                    typeof(InstallBatchPatch), typeof(LevelInstallPatch) })
+                {
+                    try
+                    {
+                        harmony.CreateClassProcessor(type).Patch();
+                        status.PatchCount++;
+                    }
+                    catch (Exception e)
+                    {
+                        Main.Log("[PatchManager] Optional patch unavailable: " + type.Name + " / "
+                            + e.GetBaseException().Message);
+                        if (type == typeof(ProtectLocalArchivePatch) || type == typeof(InstallBatchPatch)) break;
+                    }
+                }
                 status.State = PatchGroupState.Active;
                 status.Reason = string.Empty;
-                Main.Log("[PatchManager] Archive IO active (" + patchTypes.Count + " patches).");
+                Main.Log("[PatchManager] Archive IO active (" + status.PatchCount + " patches).");
+                BetterZipAPI.SetAvailable(true);
+                try { TufCompatibility.Enable(harmony); }
+                catch (Exception e) { Main.Log("[BetterZip] TUF integration unavailable: " + e.Message); }
             }
             catch (Exception exception)
             {
@@ -54,6 +73,8 @@ namespace ADOFAI.EditorTweaks.BetterZip.Patching
 
         public static void UnpatchAll()
         {
+            BetterZipAPI.SetAvailable(false);
+            TufCompatibility.Disable();
             if (harmony != null && !string.IsNullOrEmpty(harmonyId))
             {
                 try { harmony.UnpatchAll(harmonyId); } catch { }

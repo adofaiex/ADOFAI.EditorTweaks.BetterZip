@@ -8,7 +8,9 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
         CP949,
         GB18030,
         ShiftJIS,
-        CP437
+        CP437,
+        Big5,
+        UTF8
     }
 
     internal static class LegacyZipEncodingModes
@@ -18,6 +20,8 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
         public const string GB18030 = "GB18030";
         public const string ShiftJIS = "ShiftJIS";
         public const string CP437 = "CP437";
+        public const string Big5 = "Big5";
+        public const string UTF8 = "UTF8";
 
         public static readonly string[] Values =
         {
@@ -25,12 +29,15 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             CP949,
             GB18030,
             ShiftJIS,
-            CP437
+            CP437,
+            Big5,
+            UTF8
         };
 
         public static LegacyZipEncodingMode Parse(string? value)
         {
             return Enum.TryParse(value, ignoreCase: true, out LegacyZipEncodingMode mode)
+                && Enum.IsDefined(typeof(LegacyZipEncodingMode), mode)
                 ? mode
                 : LegacyZipEncodingMode.Auto;
         }

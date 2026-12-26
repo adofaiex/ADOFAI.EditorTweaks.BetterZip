@@ -1,5 +1,220 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>BetterZip 使用手册</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 24px;line-height:1.7;background:#10151d;color:#e9eef5}h1,h2{color:#72e0bd}.card{border:1px solid #334354;padding:18px;margin:16px 0;border-radius:8px}</style></head><body>
-<h1>ADOFAI.EditorTweaks.BetterZip</h1><p>独立的谱面压缩包处理 Mod。</p>
-<div class="card"><h2>支持内容</h2><p>ZIP、ADOZIP、7z、RAR、TAR、GZip、BZip2、XZ、CAB，以及旧 ZIP 文件名编码。</p></div>
-<div class="card"><h2>编码设置</h2><p>在 UMM 面板选择 Auto、CP949、GB18030、Shift-JIS 或 CP437。压缩包会执行路径穿越、重复文件和覆盖保护。</p></div>
-</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BetterZip 1.2.0 · 使用说明与更新日志</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1621;--line:#283a4f;--muted:#aec2d9;--blue:#7adfff;--text:#dde6ef;--soft:#152437;--title:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.8 system-ui,"Microsoft YaHei UI",sans-serif}
+main{max-width:852px;margin:auto;padding:0 26px 48px}
+header{padding:36px 0 16px;border-bottom:1px solid var(--line)}
+nav{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px}
+nav a{text-decoration:none}
+a{color:var(--blue);text-underline-offset:4px}
+a:hover,a:focus-visible{text-decoration:underline}
+h1,h2,h3{line-height:1.3;color:var(--title);scroll-margin-top:22px}
+h1{font-size:clamp(40px,7vw,60px);letter-spacing:-.04em;margin:32px 0 14px}
+h1 span{color:var(--blue)}
+h1#changelog{font-size:34px;letter-spacing:0}
+h2{font-size:23px;margin:42px 0 16px}
+h3{font-size:18px;color:var(--blue);margin:26px 0 12px}
+p,ul,ol{margin:12px 0}
+li{margin:7px 0}
+ul,ol{padding-left:1.55em}
+li::marker{color:var(--blue);font-weight:650}
+strong{font-weight:650;color:var(--title)}
+code{font: .93em/1.6 Consolas,monospace;background:var(--soft);padding:2px 5px;overflow-wrap:anywhere;border-radius:4px}
+img{display:block;margin:18px auto;width:100%;height:auto;border-radius:9px}
+blockquote{margin:18px 0;border-left:3px solid var(--blue);padding:0 16px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.6;margin:14px 0}
+td,th{padding:11px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{background:var(--soft);color:var(--title)}
+td:first-child{min-width:8em}
+th:nth-child(2){min-width:5em}
+article+article{margin-top:48px;border-top:3px solid var(--line)}
+footer{margin-top:32px;border-top:1px solid var(--line);padding-top:13px;font-size:14px}
+@media(max-width:580px){body{font-size:15px}main{padding:0 16px 28px}td,th{padding:8px 5px}td:first-child{min-width:5em}th:nth-child(2){min-width:4em}table{font-size:14px}}
+@media print{body{--bg:white;--line:#ccc;--text:#222;--title:black;--blue:#054f76;--muted:#444;--soft:#eee;font-size:11pt}header,footer{display:none}h2,h3{break-after:avoid}tr,img{break-inside:avoid}article+article{break-before:page}}
+</style>
+</head>
+<body>
+<main>
+<header><nav aria-label="文档导航">
+<a href="#install">安装</a><a href="#open">打开谱面</a><a href="#encoding">处理乱码</a><a href="#mods">其他 Mod</a><a href="#help">常见问题</a><a href="#changelog">更新日志</a>
+</nav></header>
+<article>
+<h1 id="betterzip">Better<span>Zip</span></h1>
+<p><strong>BetterZip 是《冰与火之舞》（ADOFAI）的谱面解压 Mod。</strong> 它能识别旧 ZIP 里的中文、日文和韩文文件名，并让编辑器和自定义关卡列表在后台解压大谱面。</p>
+<p>有时谱面能打开，背景图却不见了。比如谱面里写着 <code>背景.png</code>，解压后的文件名却变成了乱码。BetterZip 会参考 <code>.adofai</code> 里记录的素材名来判断编码，尽量让解压后的文件名和谱面引用一致。</p>
+<p><strong>1.2.0 本地测试版</strong> · Windows x64 · 基于游戏 342 版构建 · <a href="#changelog">更新日志</a></p>
+<h2 id="install">安装与第一次使用</h2>
+<p>需要 <strong>Unity Mod Manager（UMM）0.27.0 或更高版本</strong>。安装包自带 7-Zip 解压组件，BetterZip 可以独立运行。</p>
+<ol>
+<li>退出游戏。用 UMM 安装 BetterZip 的安装包，或将包内所有文件解压到游戏目录下的 <code>Mods/ADOFAI.EditorTweaks.BetterZip/</code>。</li>
+<li>手动安装时，确认 <code>Info.json</code> 和 <code>ADOFAI.EditorTweaks.BetterZip.dll</code> 直接放在这个文件夹里，保留 <code>Resources</code> 和 <code>ThirdParty</code> 的目录结构。更新时可保留原来的 <code>Settings.xml</code>。</li>
+<li>启动游戏，在 UMM 中启用 <strong>ADOFAI Editor Tweaks - BetterZip</strong>。先保持「自动检测」，像平常一样在编辑器里打开压缩包，或从自定义关卡列表导入。</li>
+</ol>
+<h2 id="open">从哪里打开谱面</h2>
+<table>
+<thead>
+<tr>
+<th>入口</th>
+<th>支持的格式与行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>编辑器的本地文件选择框</td>
+<td>支持 ZIP、ADOZIP、7z、RAR、TAR、GZip、BZip2、XZ 和 CAB，也能展开 <code>.tar.gz</code> 等压缩的 TAR 包。</td>
+</tr>
+<tr>
+<td>自定义关卡列表</td>
+<td>可导入通过游戏文件头检查的 ZIP 和 ADOZIP。其他格式请从编辑器打开。</td>
+</tr>
+<tr>
+<td>编辑器网址下载、DLC 安装</td>
+<td>保持同步解压，不显示底部进度条。</td>
+</tr>
+</tbody>
+</table>
+<p>默认情况下，从前两个入口打开谱面时，如果解压超过 <strong>0.5 秒</strong>，画面底部中央就会出现进度条。识别文件名时会显示当前步骤，大小已知时按实际写入量显示进度。进度条不会拦截鼠标点击。</p>
+<p><img src="data:image/png;base64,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" alt="BetterZip 底部进度条示意图，正在解压谱面，进度为 68%" /></p>
+<blockquote>
+<p>在等待编辑器打开压缩包时，如果你开始修改当前谱面或打开另一张谱面，BetterZip 会取消上一次待打开的任务，避免打断新操作。</p>
+</blockquote>
+<h2 id="encoding">文件名还是乱码怎么办</h2>
+<p>在 UMM 的 BetterZip 设置中找到 <strong>「旧版 ZIP 文件名编码」</strong>，按素材原本使用的语言选择编码，再打开一次<strong>原压缩包</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>素材文件名</th>
+<th>建议先试</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>不清楚编码</td>
+<td>自动检测</td>
+</tr>
+<tr>
+<td>简体中文、GBK 文件名</td>
+<td>GB18030</td>
+</tr>
+<tr>
+<td>繁体中文</td>
+<td>Big5</td>
+</tr>
+<tr>
+<td>日文</td>
+<td>Shift-JIS</td>
+</tr>
+<tr>
+<td>韩文</td>
+<td>CP949</td>
+</tr>
+<tr>
+<td>已知为 UTF-8，但打包时漏写了编码标记</td>
+<td>UTF-8</td>
+</tr>
+<tr>
+<td>旧式 DOS 压缩包</td>
+<td>CP437</td>
+</tr>
+</tbody>
+</table>
+<p>手动设置只影响缺少明确编码信息的 ZIP 条目。已有 UTF-8 标记或有效 Unicode 路径的文件会优先使用包内信息。一个包混用多种旧编码时，单一选择可能无法还原全部文件名。</p>
+<p>更改设置不会重命名已经解压的文件。确认素材能正常加载后，建议切回「自动检测」，以免影响下一张谱面。</p>
+<h2 id="mods">与其他 Mod 一起使用</h2>
+<ul>
+<li><strong>AQR-Helper</strong> 需要安装<a href="https://github.com/AQRStudio/AQR-Helper/pull/5">支持 BetterZip API v1 的适配版</a>。接入后，AQR 左上角的下载卡片会显示「正在使用 BetterZip 解压…」和百分比。BetterZip 未安装、未启用或接口不兼容时，AQR 仍可用内置解压。</li>
+<li><strong>TUFHelperLite 1.0.2</strong> 默认由 BetterZip 处理新下载的 ZIP。TUF 保留原来的下载界面、缓存和目录整理逻辑。直接命中已解压缓存时不会再次解压。其他版本继续使用 TUF 自带的解压功能。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>UMM 设置</th>
+<th>默认值</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>显示解压进度</td>
+<td>开启</td>
+<td>控制编辑器本地打开和自定义关卡导入的后台解压。关闭后，这两个入口改为同步解压。</td>
+</tr>
+<tr>
+<td>使用 BetterZip 解压 TUFHelperLite 1.0.2 下载的谱面</td>
+<td>开启</td>
+<td>关闭后，TUF 下次解压使用自己的实现，不影响 AQR。</td>
+</tr>
+<tr>
+<td>显示第三方 Mod 的解压进度</td>
+<td>关闭</td>
+<td>开启后，第三方解压任务超过半秒时，额外显示 BetterZip 底部进度条。其他 Mod 的界面保持不变。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="help">解压失败时怎么排查</h2>
+<ul>
+<li>如果提示<strong>路径太长</strong>，先尝试较短的保存目录。如果只有 TUF 下载的谱面因特殊文件名而失败，可关闭 TUF 适配，改用它自带的文件名处理方式。</li>
+<li>如果提示<strong>路径冲突或体积超限</strong>，检查包内是否有同名文件、文件与目录重名，或指向解压目录之外的路径。每层压缩包最多允许 10,000 个条目，解压后总大小上限为 2,000 MiB。</li>
+<li>反馈问题时，请附上游戏与 Mod 版本、打开入口、压缩包格式、所选编码和 UMM 中的报错。遇到乱码时，最好同时给出谱面里引用的文件名和解压后的文件名。</li>
+</ul>
+<h2 id="credits">开发与致谢</h2>
+<p>原作者 <strong>memsyslizi</strong>。BetterZip 使用 SharpSevenZip 和 7-Zip，相关许可随安装包放在 <code>ThirdParty</code> 目录中。游戏已有的导出功能仍生成标准 ZIP。</p>
+</article>
+<article>
+<h1 id="changelog">BetterZip 更新日志</h1>
+<p><a href="#betterzip">返回使用说明</a></p>
+<h2 id="change-section">1.2.0 · 本地测试版</h2>
+<h3 id="change-mod">第三方 Mod 支持</h3>
+<ul>
+<li>新增 <strong>BetterZip API v1</strong>。其他 Mod 可以调用文件名编码检测、同步或异步解压，并在自己的界面显示进度、取消任务或调整解压目录。接入示例见源码包中的 <code>Doc/ThirdParty.md</code>。</li>
+<li>支持 <strong>TUFHelperLite 1.0.2</strong> 下载的 ZIP。默认开启，可在 UMM 单独关闭。保留 TUF 的取消、目录深度、压缩包膨胀上限和磁盘空间检查。版本不匹配时使用 TUF 原有流程。</li>
+<li>新增「显示第三方 Mod 的解压进度」，默认关闭。开启后，超过半秒的第三方任务会额外显示底部进度条，同时有游戏原生任务时优先显示原生任务。</li>
+</ul>
+<h3 id="change-aqr-helper">配套的 AQR-Helper 改动</h3>
+<p><a href="https://github.com/AQRStudio/AQR-Helper/pull/5">AQR-Helper PR #5</a> 使用新接口，在左上角下载卡片中显示「正在使用 BetterZip 解压…」和解压百分比。复用缓存时保留本地或离线提示。解压失败或找不到可选谱面时，AQR 会尝试恢复原有谱面目录。</p>
+<p>这些改动随 AQR 适配版提供。仅更新 BetterZip 时，尚未接入的 AQR 版本仍使用内置解压。</p>
+<h3 id="change-section-1">修复与兼容性</h3>
+<ul>
+<li>在自定义关卡导入期间禁用 BetterZip 时，先停止当前批次，避免游戏在错误清理时误删本地原压缩包。</li>
+<li>解压 <code>.tar.gz</code> 等嵌套 TAR 时，外层完成后继续处理内层文件，避免进度提前显示 100% 后又从头开始。</li>
+<li>第三方 Mod 调整输出路径后，BetterZip 会重新检查重复路径和目标范围，并按实际保留的条目计算进度总量。</li>
+</ul>
+<blockquote>
+<p>BetterZip 对特殊文件名、重复路径和解压体积的限制可能比 TUF 更严格。遇到仅在 TUF 适配开启时失败的谱面，可关闭适配后重试。</p>
+</blockquote>
+<h2 id="change-section-2">1.1.0 · 本地测试版</h2>
+<h3 id="change-section-3">后台解压</h3>
+<ul>
+<li>编辑器从文件选择框打开本地压缩包、自定义关卡列表导入 ZIP 或 ADOZIP 时，默认在后台解压。UMM 新增「显示解压进度」，关闭后切回同步处理。</li>
+<li>解压超过半秒后，在屏幕底部中央显示处理阶段、百分比和已写入大小。小包快速完成时不弹出卡片。</li>
+<li>先解压到临时目录，确认任务仍有效后再交给游戏。停止导入、切换场景、继续编辑或发起新的打开请求时，清理未完成的任务。</li>
+</ul>
+<h3 id="change-zip">旧 ZIP 文件名</h3>
+<ul>
+<li>改进自动检测的判断顺序。优先匹配谱面引用的资源名，兼容文件扩展名大小写差异，并减少把 GBK、Big5 文件名误判成 UTF-8 的情况。</li>
+<li>新增 <strong>Big5</strong> 和 <strong>UTF-8</strong> 手动选项。遇到缺失的系统编码时，自动检测会继续尝试其他可用编码。</li>
+<li>修复压缩包中单独存在 <code>./</code> 根目录条目时解压失败的问题。修复部分包含 <code>%20</code> 等文本的本地路径被重复转换的问题。</li>
+</ul>
+<h3 id="change-section-4">导入保护</h3>
+<ul>
+<li>自定义关卡导入出错时保护本地原压缩包。停止解压后，同一批次不会继续读取未完成的目录。</li>
+<li>在识别文件名之前检查条目数和声明大小，写入过程中继续检查实际大小。解压失败时仅清理本次创建的文件和空目录。</li>
+</ul>
+<h2 id="change-section-5">1.0.2 · 原版基础功能</h2>
+<p>以下为原版标签 <code>1.0.2</code>（<code>e786f4b</code>）已有的功能。</p>
+<ul>
+<li>通过 SharpSevenZip 和 7-Zip 读取 ZIP、ADOZIP、7z、RAR、TAR、GZip、BZip2、XZ 和 CAB 等压缩包，保留游戏的标准 ZIP 导出。</li>
+<li>支持旧 ZIP 文件名自动检测，以及 CP949、GB18030、Shift-JIS 和 CP437 手动选择。</li>
+<li>检查输出路径、条目数量和解压大小。每层最多 10,000 个条目、2,000 MiB。</li>
+</ul>
+</article>
+<footer><a href="#betterzip">返回顶部 ↑</a></footer>
+</main>
+</body>
+</html>

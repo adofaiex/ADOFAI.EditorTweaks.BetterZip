@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Threading;
+using ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo;
 using ADOFAI.EditorTweaks.BetterZip.Patching;
 using UnityModManagerNet;
 
@@ -9,6 +11,7 @@ namespace ADOFAI.EditorTweaks.BetterZip
         public static UnityModManager.ModEntry? Mod { get; private set; }
         public static Settings Settings { get; private set; } = null!;
         internal static int UnityThreadId { get; private set; }
+        private static readonly ConcurrentQueue<string> messages = new ConcurrentQueue<string>();
 
         public static bool Load(UnityModManager.ModEntry modEntry)
         {
@@ -20,6 +23,12 @@ namespace ADOFAI.EditorTweaks.BetterZip
             modEntry.OnToggle = OnToggle;
             modEntry.OnGUI = Settings.OnGUI;
             modEntry.OnSaveGUI = Settings.OnSaveGUI;
+            modEntry.OnUpdate = (entry, dt) =>
+            {
+                while (messages.TryDequeue(out string message)) entry.Logger.Log(message);
+                TufCompatibility.Update();
+                ExtractionJob.Update(Settings.ShowThirdPartyProgress ? BetterZipAPI.CurrentProgress : null);
+            };
             modEntry.Logger.Log("ADOFAI.EditorTweaks.BetterZip loaded.");
             return true;
         }
@@ -34,11 +43,16 @@ namespace ADOFAI.EditorTweaks.BetterZip
             else
             {
                 modEntry.Logger.Log("ADOFAI.EditorTweaks.BetterZip disabled.");
+                ExtractionJob.Shutdown();
                 PatchManager.UnpatchAll();
             }
             return true;
         }
 
-        public static void Log(string message) { Mod?.Logger.Log(message); }
+        public static void Log(string message)
+        {
+            if (Thread.CurrentThread.ManagedThreadId == UnityThreadId) Mod?.Logger.Log(message);
+            else messages.Enqueue(message);
+        }
     }
 }
