@@ -1,6 +1,6 @@
 # BetterZip API v1
 
-适用于 BetterZip 1.2.0 本地测试版。命名空间为 `ADOFAI.EditorTweaks.BetterZip`，入口是静态类 `BetterZipAPI`。接口只使用 .NET 自带类型。下载、缓存、选谱和切换场景由调用方处理。
+适用于 BetterZip 1.2.0。命名空间为 `ADOFAI.EditorTweaks.BetterZip`，入口是静态类 `BetterZipAPI`。接口只使用 .NET 自带类型。下载、缓存、选谱和切换场景由调用方处理。
 
 ## 可选接入
 

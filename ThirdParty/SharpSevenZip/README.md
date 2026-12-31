@@ -9,4 +9,6 @@ This Mod uses SharpSevenZip 2.0.109 as the managed wrapper for `7z.dll`.
 
 The unmodified managed assembly is distributed separately in the Mod root.
 The build copies the NuGet package's LGPL text to `LICENSE.txt` in this
-directory. The native library has its [own distribution notice](../License.txt).
+directory. The [full LGPL 3 text](../LGPL-3.0.txt) and the
+[GNU GPL 3 text](../GPL-3.0.txt) it references are also included. The native
+library has its [own distribution notice](../License.txt).
