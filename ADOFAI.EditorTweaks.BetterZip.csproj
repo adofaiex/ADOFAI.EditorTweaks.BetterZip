@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <OutputPath>bin\$(Configuration)\</OutputPath>
-    <DefaultItemExcludes>$(DefaultItemExcludes);src_unity\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);src_unity\**;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)'=='Debug'">

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using SharpSevenZip;
 
 namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
@@ -48,7 +49,8 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
         public static ZipNameResolution ResolveZip(
             string archivePath,
             SharpSevenZipExtractor extractor,
-            LegacyZipEncodingMode mode)
+            LegacyZipEncodingMode mode,
+            CancellationToken cancellationToken = default)
         {
             IReadOnlyList<RawZipEntry> rawEntries = ZipArchiveMetadata.Read(archivePath);
             IReadOnlyList<ArchiveFileInfo> archiveEntries = extractor.ArchiveFileData;
@@ -67,7 +69,7 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             if (legacyIndexes.Count > 0)
             {
                 legacyEncoding = mode == LegacyZipEncodingMode.Auto
-                    ? DetectEncoding(rawEntries, archiveEntries, extractor, legacyIndexes)
+                    ? DetectEncoding(rawEntries, archiveEntries, extractor, legacyIndexes, cancellationToken)
                     : CreateCandidate(mode);
             }
 
@@ -75,9 +77,17 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             HashSet<string> paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int index = 0; index < rawEntries.Count; index++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 RawZipEntry rawEntry = rawEntries[index];
                 ArchiveFileInfo archiveEntry = archiveEntries[index];
                 string name = DecodeName(rawEntry, legacyEncoding);
+                // Some ZIP writers record the current directory as its own entry.
+                // Retain the original 7-Zip indexes for all subsequent entries.
+                if (archiveEntry.IsDirectory && IsArchiveRootEntry(name))
+                {
+                    continue;
+                }
+
                 string relativePath = NormalizeAndValidatePath(name);
                 if (!paths.Add(relativePath))
                 {
@@ -98,6 +108,31 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             return new ZipNameResolution(
                 resolved,
                 legacyEncoding?.DisplayName ?? "UTF-8/Unicode");
+        }
+
+        internal static IReadOnlyList<ResolvedZipEntry> MapEntries(
+            IReadOnlyList<ResolvedZipEntry> entries, Func<string[], string?[]> map)
+        {
+            var paths = map(entries.Select(e => e.IsDirectory ? e.RelativePath + "/" : e.RelativePath).ToArray());
+            if (paths == null || paths.Length != entries.Count)
+                throw new InvalidDataException("Entry mapping must return one path per entry.");
+
+            var result = new List<ResolvedZipEntry>(entries.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < paths.Length; i++)
+            {
+                string? path = paths[i];
+                if (path == null) continue;
+                var entry = entries[i];
+                if (!entry.IsDirectory && (path.EndsWith("/", StringComparison.Ordinal)
+                    || path.EndsWith("\\", StringComparison.Ordinal)))
+                    throw new InvalidDataException("Mapped file name ends in a separator.");
+                string relative = NormalizeAndValidatePath(path);
+                if (!seen.Add(relative))
+                    throw new InvalidDataException("Duplicate mapped path: " + relative);
+                result.Add(new ResolvedZipEntry(entry.Index, relative, entry.IsDirectory, entry.Size));
+            }
+            return result;
         }
 
         public static ZipNameResolution ResolveNative(
@@ -151,23 +186,24 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
 
         private static bool IsArchiveRootEntry(string value)
         {
-            string normalized = value.Replace('\\', '/').Trim('/');
-            return normalized == ".";
+            return value == "." || value == "./" || value == ".\\";
         }
 
         private static EncodingCandidate DetectEncoding(
             IReadOnlyList<RawZipEntry> rawEntries,
             IReadOnlyList<ArchiveFileInfo> archiveEntries,
             SharpSevenZipExtractor extractor,
-            IReadOnlyList<int> legacyIndexes)
+            IReadOnlyList<int> legacyIndexes,
+            CancellationToken cancellationToken)
         {
-            HashSet<string> levelStrings = ReadLevelStrings(rawEntries, archiveEntries, extractor);
+            HashSet<string> levelStrings = ReadLevelStrings(rawEntries, archiveEntries, extractor, cancellationToken);
             List<EncodingCandidate> candidates = CreateAutoCandidates();
             EncodingCandidate? best = null;
-            int bestScore = int.MinValue;
+            long bestScore = long.MinValue;
             foreach (EncodingCandidate candidate in candidates)
             {
-                int score = ScoreCandidate(candidate, rawEntries, legacyIndexes, levelStrings);
+                cancellationToken.ThrowIfCancellationRequested();
+                long score = ScoreCandidate(candidate, rawEntries, legacyIndexes, levelStrings);
                 if (score > bestScore)
                 {
                     best = candidate;
@@ -180,13 +216,17 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                     "Unable to decode legacy ZIP filenames with the supported encodings.");
         }
 
-        private static int ScoreCandidate(
+        private static long ScoreCandidate(
             EncodingCandidate candidate,
             IReadOnlyList<RawZipEntry> entries,
             IReadOnlyList<int> legacyIndexes,
             HashSet<string> levelStrings)
         {
-            int score = 0;
+            // Prefer actual chart references, then strong UTF-8 evidence, then script hints.
+            // At the 10,000 entry limit even many guesses cannot override one match.
+            const long matchWeight = 2_000_000;
+            long score = 0;
+            bool likelyUtf8 = false;
             foreach (int index in legacyIndexes)
             {
                 string decoded;
@@ -197,7 +237,7 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                         candidate.Encoding.GetBytes(decoded),
                         entries[index].RawName))
                     {
-                        return int.MinValue;
+                        return long.MinValue;
                     }
 
                     decoded = NormalizeAndValidatePath(decoded);
@@ -208,46 +248,61 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                     || exception is InvalidDataException
                     || exception is ArgumentException)
                 {
-                    return int.MinValue;
+                    return long.MinValue;
                 }
 
                 string normalized = NormalizeReference(decoded);
                 string fileName = GetPortableFileName(normalized);
+                // GBK and Big5 pairs can accidentally form valid two-byte UTF-8
+                // sequences. Three/four-byte sequences are stronger evidence.
+                if (candidate.Mode == LegacyZipEncodingMode.UTF8
+                    && !likelyUtf8 && decoded.Any(c => c >= '\u0800'))
+                {
+                    likelyUtf8 = true;
+                }
+
                 if (levelStrings.Contains(normalized))
                 {
-                    score += 1000;
+                    score += 4 * matchWeight;
                 }
                 else if (levelStrings.Contains(fileName))
                 {
-                    score += 250;
+                    score += matchWeight;
                 }
 
-                score += ScoreScript(candidate.Mode, decoded);
-                score -= CountSuspiciousCharacters(decoded) * 8;
+                int hint = ScoreScript(candidate.Mode, decoded)
+                    - CountSuspiciousCharacters(decoded) * 8;
+                score += Math.Max(-32, Math.Min(32, hint));
             }
 
-            return score;
+            return likelyUtf8 ? score + matchWeight / 2 : score;
         }
 
         private static HashSet<string> ReadLevelStrings(
             IReadOnlyList<RawZipEntry> rawEntries,
             IReadOnlyList<ArchiveFileInfo> archiveEntries,
-            SharpSevenZipExtractor extractor)
+            SharpSevenZipExtractor extractor,
+            CancellationToken cancellationToken)
         {
-            HashSet<string> values = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ulong remaining = MaximumLevelTextBytes;
             for (int index = 0; index < rawEntries.Count; index++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (archiveEntries[index].IsDirectory
-                    || archiveEntries[index].Size > MaximumLevelTextBytes
+                    || archiveEntries[index].Size == 0
+                    || archiveEntries[index].Size > remaining
                     || !EndsWithAscii(rawEntries[index].RawName, ".adofai"))
                 {
                     continue;
                 }
 
+                remaining -= archiveEntries[index].Size;
                 try
                 {
-                    using MemoryStream stream = new MemoryStream(
-                        (int)Math.Min(archiveEntries[index].Size, int.MaxValue));
+                    // A fixed-capacity buffer also enforces the probe limit while writing.
+                    using MemoryStream stream = new MemoryStream(new byte[(int)archiveEntries[index].Size]);
+                    stream.SetLength(0);
                     extractor.ExtractFile(archiveEntries[index].Index, stream);
                     stream.Position = 0;
                     using StreamReader reader = new StreamReader(
@@ -274,6 +329,14 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
         {
             if (value is string text)
             {
+                // Ignore event names, tags and display text without a file extension.
+                int dot = text.LastIndexOf('.');
+                if (dot <= 0 || dot == text.Length - 1
+                    || dot <= text.LastIndexOf('/') || dot <= text.LastIndexOf('\\'))
+                {
+                    return;
+                }
+
                 string normalized = NormalizeReference(text);
                 if (!string.IsNullOrEmpty(normalized))
                 {
@@ -367,13 +430,19 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
 
         private static List<EncodingCandidate> CreateAutoCandidates()
         {
-            List<EncodingCandidate> candidates = new List<EncodingCandidate>();
-            AddCandidate(candidates, Encoding.Default.CodePage, LegacyZipEncodingMode.Auto, "System CP" + Encoding.Default.CodePage);
+            List<EncodingCandidate> candidates = new List<EncodingCandidate>
+            {
+                CreateCandidate(LegacyZipEncodingMode.UTF8)
+            };
             AddCandidate(candidates, 949, LegacyZipEncodingMode.CP949, "CP949");
             AddCandidate(candidates, 54936, LegacyZipEncodingMode.GB18030, "GB18030");
+            AddCandidate(candidates, 950, LegacyZipEncodingMode.Big5, "Big5");
             AddCandidate(candidates, 932, LegacyZipEncodingMode.ShiftJIS, "Shift-JIS");
             AddCandidate(candidates, 437, LegacyZipEncodingMode.CP437, "CP437");
-            return candidates;
+            // Add the system code page last so it never replaces a known script's scoring rules.
+            int systemCodePage = Encoding.Default.CodePage;
+            AddCandidate(candidates, systemCodePage, LegacyZipEncodingMode.Auto, "System CP" + systemCodePage);
+            return candidates.OrderByDescending(c => c.Encoding.CodePage == systemCodePage).ToList();
         }
 
         private static EncodingCandidate CreateCandidate(LegacyZipEncodingMode mode)
@@ -388,6 +457,10 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                     return CreateCandidate(932, mode, "Shift-JIS");
                 case LegacyZipEncodingMode.CP437:
                     return CreateCandidate(437, mode, "CP437");
+                case LegacyZipEncodingMode.Big5:
+                    return CreateCandidate(950, mode, "Big5");
+                case LegacyZipEncodingMode.UTF8:
+                    return new EncodingCandidate(mode, StrictUtf8, "UTF-8");
                 default:
                     throw new ArgumentOutOfRangeException(nameof(mode), mode, null);
             }
@@ -404,7 +477,16 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
                 return;
             }
 
-            candidates.Add(CreateCandidate(codePage, mode, displayName));
+            try
+            {
+                candidates.Add(CreateCandidate(codePage, mode, displayName));
+            }
+            catch (Exception exception) when (exception is ArgumentException
+                || exception is NotSupportedException)
+            {
+                // A missing Mono code page must not disable the other Auto candidates.
+                Main.Log("[ArchiveIo] Skipping unavailable code page: " + displayName);
+            }
         }
 
         private static EncodingCandidate CreateCandidate(
@@ -412,33 +494,52 @@ namespace ADOFAI.EditorTweaks.BetterZip.Features.ArchiveIo
             LegacyZipEncodingMode mode,
             string displayName)
         {
-            Encoding encoding = Encoding.GetEncoding(
-                codePage,
-                EncoderFallback.ExceptionFallback,
-                DecoderFallback.ExceptionFallback);
-            return new EncodingCandidate(mode, encoding, displayName);
+            try
+            {
+                Encoding encoding = Encoding.GetEncoding(
+                    codePage,
+                    EncoderFallback.ExceptionFallback,
+                    DecoderFallback.ExceptionFallback);
+                return new EncodingCandidate(mode, encoding, displayName);
+            }
+            catch (Exception exception) when (codePage == 54936
+                && (exception is ArgumentException || exception is NotSupportedException))
+            {
+                Main.Log("[ArchiveIo] GB18030 unavailable; trying GBK (CP936) instead.");
+                return CreateCandidate(936, mode, "GBK (CP936)");
+            }
         }
 
         private static int ScoreScript(LegacyZipEncodingMode mode, string value)
         {
             int score = 0;
+            // Shared Han characters include Japanese kanji. Common asset-name
+            // characters provide a weak tie-breaker when no chart refers to them.
+            const string common = "背景前图片圖像音乐樂楽頻频视频視譜谱面素材裝装飾饰资源資源中文";
             foreach (char character in value)
             {
                 if (mode == LegacyZipEncodingMode.CP949
                     && character >= '\uAC00'
                     && character <= '\uD7AF')
                 {
-                    score += 5;
+                    score += 4;
                 }
-                else if (mode == LegacyZipEncodingMode.GB18030
-                    && character >= '\u4E00'
+                else if (character >= '\u4E00'
                     && character <= '\u9FFF')
                 {
-                    score += 2;
+                    score += common.IndexOf(character) >= 0 ? 6
+                        : mode == LegacyZipEncodingMode.CP949 ? 0 : 3;
                 }
+                // Ignore single-byte halfwidth kana. Two of them frequently
+                // represent the bytes of a single GBK character.
                 else if (mode == LegacyZipEncodingMode.ShiftJIS
-                    && ((character >= '\u3040' && character <= '\u30FF')
-                        || (character >= '\uFF66' && character <= '\uFF9D')))
+                    && character >= '\u3040' && character <= '\u30FF')
+                {
+                    score += 6;
+                }
+                else if (mode == LegacyZipEncodingMode.UTF8
+                    && ((character >= '\u00C0' && character <= '\u00FF')
+                        || (character >= '\u0400' && character <= '\u04FF')))
                 {
                     score += 5;
                 }
